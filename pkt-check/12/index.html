@@ -1140,7 +1140,7 @@ function buildSim(devs, links, linkUp) {
     const id = sid.value.trim();
     // 別の回のファイルらしいとき（PC のアドレスの先頭 2 つで判定）
     const pre = ip => String(ip || '').split('.').slice(0, 2).join('.');
-    const specPre = k => pre(NET.cidr(Object.values(SPECS[k].pcs)[0].ip).ip);
+    const specPre = k => { const p = Object.values(SPECS[k].pcs).find(x => x.ip); return p ? pre(NET.cidr(p.ip).ip) : ''; };
     const mine = readNetwork(doc).devs.filter(d => d.kind === 'Pc').map(d => pre((d.ports.find(q => q.ip) || {}).ip)).filter(x => x && x !== '.');
     let notice = '';
     if (mine.length && !mine.includes(specPre(lesson))) {
@@ -1154,7 +1154,7 @@ function buildSim(devs, links, linkUp) {
 
   function addr(ip, len) {
     if (!ip) return '<span class="ng">未設定</span>';
-    if (len == null || len % 8) return `<span class="mono">${esc(ip)}${len != null ? '/' + len : ''}</span>`;
+    if (len == null || len % 8 || len === 0) return `<span class="mono">${esc(ip)}${len != null ? '/' + len : ''}</span>`;
     const o = ip.split('.'), k = len / 8;
     return `<span class="mono addr"><span class="net">${esc(o.slice(0, k).join('.'))}.</span><span class="host">${esc(o.slice(k).join('.'))}</span><span class="net">/${len}</span></span>`;
   }
@@ -1178,7 +1178,7 @@ function buildSim(devs, links, linkUp) {
       const v = io.vty['0 4'] || io.vty['0 15'] || {};
       const login = spec.routerLogin === 'ssh' ? (v.transport === 'ssh' && v.login === 'local' ? `SSH（${esc(io.users.map(u => u.name).join(', ') || 'ユーザなし')}）` : (v.login ? 'telnet' : '—')) : (v.login ? 'telnet' : '—');
       const nt = spec.nat && spec.nat.on === n ? `<br><span class="sub">NAT</span>${Object.entries(io.ifaces).filter(([, x]) => x.nat).map(([k, x]) => `<br><span class="mono">${esc(k.replace('GigabitEthernet', 'Gi'))} ${esc(x.nat)}</span>`).join('') || '<br><span class="ng">inside／outside なし</span>'}${io.natList.map(x => `<br><span class="mono">list ${esc(x.list)} ${esc(x.kind)} ${esc(x.target.replace('GigabitEthernet', 'Gi'))}${x.overload ? ' overload' : ''}</span>`).join('')}${io.natStatic.map(x => `<br><span class="mono">static ${esc(x.local)}⇔${esc(x.global)}</span>`).join('')}` : '';
-      const dh = spec.dhcp && spec.dhcp.on === n ? `<br><span class="sub">除外範囲</span>${io.dhcpExcl.length ? io.dhcpExcl.map(x => `<br><span class="mono">${esc(x.from)}${x.to !== x.from ? '〜' + esc(x.to) : ''}</span>`).join('') : '<br><span class="ng">なし</span>'}<br><span class="sub">プール</span>${Object.keys(io.pools).length ? Object.entries(io.pools).map(([k, p]) => `<br><span class="mono">${esc(k)}：${esc(p.network || '？')} GW ${esc(p.dr || '？')} DNS ${esc(p.dns || '？')}</span>`).join('') : '<br><span class="ng">なし</span>'}` : '';
+      const dh = spec.dhcp && spec.dhcp.on === n ? `<br><span class="sub">除外範囲</span>${io.dhcpExcl.length ? io.dhcpExcl.map(x => `<br><span class="mono">${esc(x.from)}${x.to !== x.from ? '〜' + esc(x.to) : ''}</span>`).join('') : '<br><span class="ng">なし</span>'}<br><span class="sub">プール</span>${Object.keys(io.pools).length ? Object.entries(io.pools).map(([k, p]) => `<br><span class="mono">${esc(k)}：${esc(p.network || '？')} GW ${esc(p.dr || '？')}${spec.dhcp.dns === null && !p.dns ? '' : ' DNS ' + esc(p.dns || '？')}</span>`).join('') : '<br><span class="ng">なし</span>'}` : '';
       rows.push({ role: 'ルータ', n, host: io.hostname || '—', addr: a + (routes ? `<br><span class="sub">静的ルート</span><br>${routes}` : '') + dh + nt, gw: '', login: login + gate(io, v) });
     }
     const rng = ks => { const out = []; let st = null, pv = null; for (const k of ks) { if (st === null) st = pv = k; else if (k === pv + 1) pv = k; else { out.push(st === pv ? `Fa0/${st}` : `Fa0/${st}〜${pv}`); st = pv = k; } } if (st !== null) out.push(st === pv ? `Fa0/${st}` : `Fa0/${st}〜${pv}`); return out.join('、'); };
@@ -1197,7 +1197,7 @@ function buildSim(devs, links, linkUp) {
     for (const { n, d, c } of r.summary.pcs) {
       if (!d) { rows.push({ role: spec.pcs[n] && spec.pcs[n].server ? 'サーバ' : 'PC', n, host: '—', addr: spec.hidePractice && spec.pcs[n].practice ? '<span class="sub">まだない（実習で足す）</span>' : '<span class="ng">見つからない</span>', gw: '', login: '' }); continue; }
       if (spec.pcs[n].dhcp) { const D = spec.dhcp, okS = c.dhcp && c.dhcpServer === D.server;
-        rows.push({ role: spec.pcs[n] && spec.pcs[n].server ? 'サーバ' : 'PC', n, host: d.name === n ? n : `${d.name}（表示名）`, addr: c.dhcp ? `DHCP <span class="sub">取得元</span> ${okS ? `<span class="mono">${esc(c.dhcpServer)}</span>` : `<span class="ng">${esc(c.dhcpServer && c.dhcpServer !== '0.0.0.0' ? c.dhcpServer + (c.dhcpServer === D.rogue ? '（偽物）' : '') : 'なし')}</span>`}` : `<span class="ng">Static のまま</span>`, gw: c.dhcp ? '<span class="sub">DHCP で受け取る</span>' : '', login: '' }); continue; }
+        rows.push({ role: spec.pcs[n] && spec.pcs[n].server ? 'サーバ' : 'PC', n, host: d.name === n ? n : `${d.name}（表示名）`, addr: c.dhcp ? `DHCP <span class="sub">取得元</span> ${okS ? `<span class="mono">${esc(c.dhcpServer)}</span>` : `<span class="ng">${esc(c.dhcpServer && c.dhcpServer !== '0.0.0.0' ? c.dhcpServer + (c.dhcpServer === D.rogue ? '（偽物）' : '') : 'なし')}</span>`}` : `<span class="ng">Static のまま</span>`, gw: c.dhcp ? '<span class="sub">DHCP で取得</span>' : '', login: '' }); continue; }
       const pv = r.summary.pcs.find(x => x.n === n), noGw = spec.pcs[n].gw === '';
       const multiSw = Object.keys(spec.switches).length > 1;
       const where = hasVlan ? `<br><span class="sub">${pv.port ? (pv.swName && multiSw ? esc(pv.swName) + ' の ' : '') + esc(pv.port.replace('FastEthernet', 'Fa')) + '・VLAN ' + esc(pv.vlan) : 'スイッチにつながっていない'}</span>` : '';
